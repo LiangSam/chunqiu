@@ -40,7 +40,7 @@
 
 适用于 Apple Silicon（M 系列芯片）、macOS 14 及以上的 Mac。
 
-**直接下载**：到 [Releases](https://github.com/LiangSam/chunqiu/releases/latest) 下载最新的 `Chunqiu-arm64.zip`，解压后把 `Chunqiu.app` 拖进「应用程序」文件夹即可。
+**直接下载**：到 [Releases](https://github.com/LiangSam/chunqiu/releases/latest) 下载最新的 `Chunqiu-arm64.dmg`，打开后把 `Chunqiu.app` 拖进「应用程序」即可。
 
 **首次打开提示处理**：由于没有 Apple 开发者公证，第一次打开时 macOS 可能会提示「无法验证开发者」或「已损坏，无法打开」。可以通过以下任一方式放行：
 

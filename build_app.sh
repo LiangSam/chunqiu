@@ -75,3 +75,14 @@ EOF
 codesign --force --deep --sign - "${APP_BUNDLE}" 2>/dev/null || true
 
 echo "Built ${APP_BUNDLE} successfully!"
+
+if [ "${1:-}" = "--dmg" ]; then
+    DMG_NAME="${APP_NAME}-arm64.dmg"
+    STAGE_DIR="$(mktemp -d)"
+    cp -R "${APP_BUNDLE}" "${STAGE_DIR}/"
+    ln -s /Applications "${STAGE_DIR}/Applications"
+    rm -f "${DMG_NAME}"
+    hdiutil create -volname "Chunqiu" -srcfolder "${STAGE_DIR}" -ov -format UDZO "${DMG_NAME}"
+    rm -rf "${STAGE_DIR}"
+    echo "Built ${DMG_NAME} successfully!"
+fi

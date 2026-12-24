@@ -2,4 +2,6 @@
 .build/
 .swiftpm/
 Chunqiu.app/
+*.dmg
+*.zip
 *.xcuserdata
