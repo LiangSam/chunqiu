@@ -1,12 +1,18 @@
 import AppKit
 import SwiftUI
 
+struct JumpTarget: Equatable {
+    let id = UUID()
+    let range: NSRange
+}
+
 struct SyntaxTextView: NSViewRepresentable {
     @Binding var text: String
     let analysis: AnalysisResult
     let preset: HighlightPreset
     let activeCategories: Set<TokenCategory>
     let fontSize: CGFloat
+    let jumpTarget: JumpTarget?
     let onTextChange: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -58,10 +64,8 @@ struct SyntaxTextView: NSViewRepresentable {
                 height: CGFloat.greatestFiniteMagnitude
             )
         }
-        // 关闭非连续排版，彻底避免长文在窗口失焦或重绘属性时下半段消失
         textView.layoutManager?.allowsNonContiguousLayout = false
 
-        // 监听滚动容器宽度变化，让正文自动居中并保持 ~680px 舒适阅读栏宽
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(
@@ -86,7 +90,6 @@ struct SyntaxTextView: NSViewRepresentable {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
 
-        // 中文输入法组合拼音期间不要打断
         if textView.hasMarkedText() {
             return
         }
@@ -115,6 +118,18 @@ struct SyntaxTextView: NSViewRepresentable {
             applyHighlighting(to: textView)
             context.coordinator.lastStyleSignature = sig
         }
+
+        // 处理右侧诊断面板或逻辑链点击跳转
+        if let target = jumpTarget, target.id != context.coordinator.lastJumpID {
+            context.coordinator.lastJumpID = target.id
+            let maxLen = (textView.string as NSString).length
+            if target.range.location + target.range.length <= maxLen {
+                textView.window?.makeFirstResponder(textView)
+                textView.setSelectedRange(target.range)
+                textView.scrollRangeToVisible(target.range)
+                textView.showFindIndicator(for: target.range)
+            }
+        }
     }
 
     private func styleSignature() -> StyleSignature {
@@ -137,6 +152,7 @@ struct SyntaxTextView: NSViewRepresentable {
 
         let fullRange = NSRange(location: 0, length: fullLength)
         let baseFont = NSFont.systemFont(ofSize: fontSize, weight: .regular)
+        let mediumFont = NSFont.systemFont(ofSize: fontSize, weight: .medium)
         let semiboldFont = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
         let monoFont = NSFont.monospacedSystemFont(ofSize: max(fontSize - 3, 12), weight: .regular)
 
@@ -157,8 +173,8 @@ struct SyntaxTextView: NSViewRepresentable {
                 : NSColor.labelColor.withAlphaComponent(0.55)
         case .skeleton:
             baseColor = NSColor.labelColor.withAlphaComponent(0.90)
-        case .logicOnly:
-            baseColor = NSColor.labelColor.withAlphaComponent(0.28)
+        case .logicOnly, .factsOnly:
+            baseColor = NSColor.labelColor.withAlphaComponent(0.26)
         }
 
         storage.beginEditing()
@@ -177,11 +193,30 @@ struct SyntaxTextView: NSViewRepresentable {
         }
 
         if preset != .plain {
+            // 在「逻辑」模式下，用柔和下划线标出反问句整句
+            if preset == .logicOnly {
+                let rhetoricalColor = TokenCategory.conjunction.nsColor.withAlphaComponent(0.65)
+                for r in analysis.rhetoricalRanges {
+                    guard r.location + r.length <= fullLength else { continue }
+                    storage.addAttributes([
+                        .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85),
+                        .underlineStyle: NSUnderlineStyle.patternDot.rawValue | NSUnderlineStyle.single.rawValue,
+                        .underlineColor: rhetoricalColor
+                    ], range: r)
+                }
+            }
+
             let fadedModifierColor = NSColor.labelColor.withAlphaComponent(0.20)
 
             for token in analysis.tokens {
                 guard token.range.location + token.range.length <= fullLength else { continue }
 
+                // 硬事实层只在勾选 .fact 或处于事实模式时染色，避免干扰常规词性视图
+                if token.category == .fact && !activeCategories.contains(.fact) {
+                    continue
+                }
+
+                // 骨架模式：淡化形容词与副词；赘语同样淡化并加删除线
                 if preset == .skeleton && (token.category == .adjective || token.category == .adverb) {
                     storage.addAttributes([
                         .foregroundColor: fadedModifierColor
@@ -199,8 +234,19 @@ struct SyntaxTextView: NSViewRepresentable {
                     attrs[.backgroundColor] = bg
                 }
 
-                if token.category == .conjunction || token.category == .customWatch {
+                switch token.category {
+                case .conjunction, .customWatch:
                     attrs[.font] = semiboldFont
+                case .fact:
+                    attrs[.font] = mediumFont
+                case .clutter:
+                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                    attrs[.strikethroughColor] = token.category.nsColor.withAlphaComponent(0.75)
+                    if preset == .skeleton {
+                        attrs[.foregroundColor] = fadedModifierColor
+                    }
+                default:
+                    break
                 }
 
                 if token.category == .customWatch {
@@ -249,6 +295,7 @@ struct SyntaxTextView: NSViewRepresentable {
         weak var scrollView: NSScrollView?
         var isUpdatingFromSwiftUI = false
         var lastStyleSignature: StyleSignature?
+        var lastJumpID: UUID?
 
         init(_ parent: SyntaxTextView) {
             self.parent = parent

@@ -1,9 +1,17 @@
 import SwiftUI
 
+enum InspectorTab: String, CaseIterable, Identifiable {
+    case overview = "概览"
+    case logicChain = "逻辑链"
+    var id: String { rawValue }
+}
+
 struct ContentView: View {
     @ObservedObject var store: WorkspaceStore
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var showInspector: Bool = false
+    @State private var inspectorTab: InspectorTab = .overview
+    @State private var chainFilter: LogicChainKind? = nil
     @State private var showFiltersPopover: Bool = false
 
     @State private var renamingFolder: PinnedFolder? = nil
@@ -25,12 +33,13 @@ struct ContentView: View {
                         preset: store.preset,
                         activeCategories: store.activeCategories,
                         fontSize: store.fontSize,
+                        jumpTarget: store.jumpTarget,
                         onTextChange: { store.updateText($0) }
                     )
                     if showInspector {
                         Divider()
                         inspectorView
-                            .frame(width: 240)
+                            .frame(width: 268)
                     }
                 }
                 Divider()
@@ -39,7 +48,7 @@ struct ContentView: View {
         }
         .navigationTitle(store.currentTitle + (store.isDirty ? " •" : ""))
         .toolbar {
-            // 居中：极简四档透视切换
+            // 居中：极简五档透视切换
             ToolbarItem(placement: .principal) {
                 Picker("透视模式", selection: Binding(
                     get: { store.preset },
@@ -50,7 +59,7 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 240)
+                .frame(width: 280)
                 .help(store.preset.description)
             }
 
@@ -75,7 +84,7 @@ struct ContentView: View {
                 } label: {
                     Label("滤镜与设置", systemImage: "slider.horizontal.3")
                 }
-                .help("词性开关、字号、去空行、文件夹与警戒词")
+                .help("词性开关、字号、去空行与自定义警戒词")
                 .popover(isPresented: $showFiltersPopover, arrowEdge: .bottom) {
                     filtersPopoverView
                 }
@@ -87,7 +96,7 @@ struct ContentView: View {
                 } label: {
                     Label("诊断面板", systemImage: "sidebar.right")
                 }
-                .help("显示/隐藏右侧诊断统计")
+                .help("显示/隐藏右侧诊断与逻辑链")
             }
         }
         .sheet(item: $renamingFolder) { folder in
@@ -127,7 +136,6 @@ struct ContentView: View {
     // MARK: - 左侧边栏
     private var sidebarView: some View {
         VStack(spacing: 0) {
-            // 顶部来源切换菜单 + 文件夹操作菜单
             HStack(spacing: 6) {
                 Menu {
                     Button {
@@ -303,11 +311,11 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 滤镜、字号、文件夹与警戒词弹出面板
+    // MARK: - 滤镜、字号与警戒词弹出面板
     private var filtersPopoverView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("词性高亮开关")
+            VStack(alignment: .leading, spacing: 7) {
+                Text("高亮图层开关")
                     .font(.caption.bold())
                     .foregroundStyle(.secondary)
 
@@ -330,6 +338,7 @@ struct ContentView: View {
                         }
                     }
                     .toggleStyle(.checkbox)
+                    .help(category.shortHint)
                 }
             }
 
@@ -401,56 +410,97 @@ struct ContentView: View {
             }
         }
         .padding(14)
-        .frame(width: 270)
+        .frame(width: 274)
     }
 
-    // MARK: - 右侧诊断面板（默认收起）
+    // MARK: - 右侧诊断抽屉（概览 | 逻辑链）
     private var inspectorView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("修饰词浓度（形容词 + 副词）")
-                        .font(.caption.bold())
-                        .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            Picker("诊断视图", selection: $inspectorTab) {
+                ForEach(InspectorTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .padding(10)
 
-                    let ratio = store.analysis.stats.modifierRatio
-                    let pct = Int((ratio * 100).rounded())
-                    HStack(alignment: .firstTextBaseline) {
+            Divider()
+
+            if inspectorTab == .overview {
+                inspectorOverview
+            } else {
+                inspectorLogicChain
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var inspectorOverview: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                // 双核心指标：修饰词浓度 + 硬事实密度
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("修饰词浓度")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        let ratio = store.analysis.stats.modifierRatio
+                        let pct = Int((ratio * 100).rounded())
                         Text("\(pct)%")
-                            .font(.system(size: 26, weight: .semibold, design: .rounded))
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
                             .foregroundStyle(ratio > 0.20 ? Color.orange : Color.primary)
-                        Text(ratio > 0.22 ? "偏高 · 修饰较重" : (ratio > 0.14 ? "适中" : "克制 · 偏硬事实"))
-                            .font(.caption)
+                        Text(ratio > 0.20 ? "修饰偏重" : (ratio > 0.13 ? "适中" : "偏克制"))
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.secondary.opacity(0.15))
-                            Capsule()
-                                .fill(ratio > 0.20 ? Color.orange : Color.accentColor)
-                                .frame(width: min(geo.size.width, geo.size.width * CGFloat(ratio * 2.5)))
-                        }
-                    }
-                    .frame(height: 5)
+                    Divider()
+                        .frame(height: 50)
 
-                    HStack {
-                        statMini(label: "形容词", value: "\(store.analysis.stats.count(for: .adjective))", color: Color(nsColor: TokenCategory.adjective.nsColor))
-                        Spacer()
-                        statMini(label: "副词", value: "\(store.analysis.stats.count(for: .adverb))", color: Color(nsColor: TokenCategory.adverb.nsColor))
-                        Spacer()
-                        statMini(label: "连词", value: "\(store.analysis.stats.count(for: .conjunction))", color: Color(nsColor: TokenCategory.conjunction.nsColor))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("硬事实锚点")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text("\(store.analysis.stats.count(for: .fact))")
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color(nsColor: TokenCategory.fact.nsColor))
+                        Text("每千字 \(store.analysis.stats.factDensityPerThousand) 处")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
-                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                // 细项数字行
+                HStack {
+                    statMini(label: "连词", value: "\(store.analysis.stats.count(for: .conjunction))", color: Color(nsColor: TokenCategory.conjunction.nsColor))
+                    Spacer()
+                    statMini(label: "反问", value: "\(store.analysis.stats.rhetoricalCount)", color: Color(nsColor: TokenCategory.conjunction.nsColor))
+                    Spacer()
+                    statMini(label: "赘语", value: "\(store.analysis.stats.count(for: .clutter))", color: Color(nsColor: TokenCategory.clutter.nsColor))
+                    Spacer()
+                    statMini(label: "长句", value: "\(store.analysis.stats.longSentenceCount)", color: .secondary)
+                }
+                .padding(.top, 2)
+
                 Divider()
+
+                Text("点击任意高频词可在正文中循环定位")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
 
                 frequencySection(
                     title: "高频逻辑连词",
                     items: store.analysis.stats.topConjunctions,
                     color: Color(nsColor: TokenCategory.conjunction.nsColor)
+                )
+
+                frequencySection(
+                    title: "津瑟赘语与弱动词（建议删改）",
+                    items: store.analysis.stats.topClutters,
+                    color: Color(nsColor: TokenCategory.clutter.nsColor)
                 )
 
                 frequencySection(
@@ -460,7 +510,7 @@ struct ContentView: View {
                 )
 
                 frequencySection(
-                    title: "高频形容词",
+                    title: "高频情绪形容词",
                     items: store.analysis.stats.topAdjectives,
                     color: Color(nsColor: TokenCategory.adjective.nsColor)
                 )
@@ -469,7 +519,108 @@ struct ContentView: View {
             }
             .padding(14)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var inspectorLogicChain: some View {
+        let filtered = store.analysis.logicChain.filter { item in
+            chainFilter == nil || item.kind == chainFilter
+        }
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 5) {
+                filterChip(title: "全部", isSelected: chainFilter == nil) {
+                    chainFilter = nil
+                }
+                filterChip(title: "反问(\(store.analysis.stats.rhetoricalCount))", isSelected: chainFilter == .rhetoricalQuestion) {
+                    chainFilter = .rhetoricalQuestion
+                }
+                filterChip(title: "转折", isSelected: chainFilter == .logicPivot) {
+                    chainFilter = .logicPivot
+                }
+                filterChip(title: "长句", isSelected: chainFilter == .longSentence) {
+                    chainFilter = .longSentence
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            if filtered.isEmpty {
+                VStack(spacing: 6) {
+                    Spacer()
+                    Text("当前筛选下暂无命中")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(filtered) { item in
+                            Button {
+                                store.jumpTo(range: item.range)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        Text(item.kind.badge)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(badgeColor(for: item.kind).opacity(0.14))
+                                            .foregroundStyle(badgeColor(for: item.kind))
+                                            .cornerRadius(4)
+
+                                        if item.kind != .rhetoricalQuestion {
+                                            Text(item.triggerWord)
+                                                .font(.system(size: 10, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                    }
+
+                                    Text(item.sentence)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(3)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .padding(9)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor).opacity(0.75))
+                                .cornerRadius(7)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                }
+            }
+        }
+    }
+
+    private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                .cornerRadius(5)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func badgeColor(for kind: LogicChainKind) -> Color {
+        switch kind {
+        case .rhetoricalQuestion:
+            return Color(nsColor: TokenCategory.conjunction.nsColor)
+        case .logicPivot:
+            return Color(nsColor: TokenCategory.adjective.nsColor)
+        case .longSentence:
+            return .secondary
+        }
     }
 
     private func statMini(label: String, value: String, color: Color) -> some View {
@@ -478,7 +629,7 @@ struct ContentView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .foregroundStyle(color)
         }
     }
@@ -494,21 +645,27 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 6)], alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 6)], alignment: .leading, spacing: 6) {
                     ForEach(items) { item in
-                        HStack(spacing: 4) {
-                            Text(item.word)
-                                .font(.system(size: 12))
-                                .lineLimit(1)
-                            Text("×\(item.count)")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                        Button {
+                            store.cycleJump(for: item)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(item.word)
+                                    .font(.system(size: 12))
+                                    .lineLimit(1)
+                                Text("×\(item.count)")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(color.opacity(0.10))
+                            .foregroundStyle(color)
+                            .cornerRadius(6)
                         }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(color.opacity(0.10))
-                        .foregroundStyle(color)
-                        .cornerRadius(6)
+                        .buttonStyle(.plain)
+                        .help("点击在正文中定位「\(item.word)」")
                     }
                 }
             }
@@ -518,8 +675,9 @@ struct ContentView: View {
     // MARK: - 极简底部状态栏
     private var bottomStatusBar: some View {
         let pct = Int((store.analysis.stats.modifierRatio * 100).rounded())
-        let conjCount = store.analysis.stats.count(for: .conjunction)
-        let qualCount = store.analysis.stats.count(for: .qualifier)
+        let factCount = store.analysis.stats.count(for: .fact)
+        let rhetorical = store.analysis.stats.rhetoricalCount
+        let clutter = store.analysis.stats.count(for: .clutter)
 
         return HStack(spacing: 10) {
             Button {
@@ -527,18 +685,25 @@ struct ContentView: View {
                     showInspector.toggle()
                 }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     Text("\(store.analysis.stats.totalChars) 字")
                     Text("·")
                     Text("修饰词 \(pct)%")
                     Text("·")
-                    Text("逻辑连词 \(conjCount)")
-                    Text("·")
-                    Text("限定词 \(qualCount)")
+                    Text("硬事实 \(factCount)")
+                    if rhetorical > 0 {
+                        Text("·")
+                        Text("反问 \(rhetorical)")
+                            .foregroundStyle(Color(nsColor: TokenCategory.conjunction.nsColor))
+                    }
+                    if clutter > 0 {
+                        Text("·")
+                        Text("赘语 \(clutter)")
+                    }
                 }
             }
             .buttonStyle(.plain)
-            .help("点击展开/收起右侧诊断面板")
+            .help("点击展开/收起右侧诊断与逻辑链")
 
             Spacer()
 

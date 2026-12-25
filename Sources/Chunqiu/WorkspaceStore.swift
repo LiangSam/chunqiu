@@ -67,6 +67,9 @@ final class WorkspaceStore: ObservableObject {
     @Published var customWatchWordsText: String = "非常, 显然, 毫无疑问, 其实, 某种程度上"
     @Published var fontSize: CGFloat = 17
     @Published var analysis: AnalysisResult = .empty
+    @Published var jumpTarget: JumpTarget? = nil
+
+    private var wordJumpCursor: [String: Int] = [:]
 
     private let legacyScratchpadKey = "chunqiu.scratchpad.text"
     private let scratchpadsKey = "chunqiu.scratchpads.v1"
@@ -372,6 +375,19 @@ final class WorkspaceStore: ObservableObject {
         customWatchWordsText = newValue
         UserDefaults.standard.set(newValue, forKey: watchWordsKey)
         scheduleAnalysis(immediate: false)
+    }
+
+    func jumpTo(range: NSRange) {
+        jumpTarget = JumpTarget(range: range)
+    }
+
+    func cycleJump(for freq: WordFrequency) {
+        guard !freq.ranges.isEmpty else { return }
+        let idx = wordJumpCursor[freq.word, default: 0] % freq.ranges.count
+        let targetRange = freq.ranges[idx]
+        wordJumpCursor[freq.word] = (idx + 1) % freq.ranges.count
+        jumpTarget = JumpTarget(range: targetRange)
+        flashStatus("定位「\(freq.word)」(\(idx + 1)/\(freq.ranges.count))")
     }
 
     func scheduleAnalysis(immediate: Bool) {

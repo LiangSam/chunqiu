@@ -50,10 +50,12 @@ struct ChunqiuApp: App {
                     .keyboardShortcut("1", modifiers: .command)
                 Button("主谓宾骨架（去水）") { store.applyPreset(.skeleton) }
                     .keyboardShortcut("2", modifiers: .command)
-                Button("只看逻辑连词") { store.applyPreset(.logicOnly) }
+                Button("只看逻辑与反问") { store.applyPreset(.logicOnly) }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("纯净写作") { store.applyPreset(.plain) }
+                Button("事实显影（数据/人名/引语）") { store.applyPreset(.factsOnly) }
                     .keyboardShortcut("4", modifiers: .command)
+                Button("纯净写作") { store.applyPreset(.plain) }
+                    .keyboardShortcut("5", modifiers: .command)
                 Divider()
                 Button("增大字号") { store.fontSize = min(26, store.fontSize + 1) }
                     .keyboardShortcut("+", modifiers: .command)
